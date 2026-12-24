@@ -1,5 +1,7 @@
 /* Cache-first for this app folder only. Weather requests stay on the network. */
-const CACHE = "t182t-perf-v3";
+/* The 182T app shares this github.io origin, so only this app's own old caches are cleared. */
+const PREFIX = "t182t-perf-";
+const CACHE = PREFIX + "v4";
 
 function asset(path) {
   return new URL(path, self.location).href;
@@ -21,7 +23,7 @@ self.addEventListener("install", (event) => {
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
-      Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key)))
+      Promise.all(keys.filter((key) => key.startsWith(PREFIX) && key !== CACHE).map((key) => caches.delete(key)))
     ).then(() => self.clients.claim())
   );
 });
