@@ -1,7 +1,7 @@
 /* Cache-first for this app folder only. Weather requests stay on the network. */
 /* The 182T app shares this github.io origin, so only this app's own old caches are cleared. */
 const PREFIX = "t182t-perf-";
-const CACHE = PREFIX + "v4";
+const CACHE = PREFIX + "v5";
 
 function asset(path) {
   return new URL(path, self.location).href;
