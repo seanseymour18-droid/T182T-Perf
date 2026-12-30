@@ -42,6 +42,7 @@
     header h1 { margin: 0; font-size: 1.45rem; letter-spacing: -0.02em; }
     header p { margin: 0.25rem 0 0; color: #d5e6f2; font-size: 0.95rem; }
     main { padding: 0.9rem 0.9rem calc(1.4rem + env(safe-area-inset-bottom)); }
+    .hint { margin: 0; color: var(--muted); font-size: 0.82rem; }
     .offline {
       display: none;
       margin-bottom: 0.8rem;
@@ -182,7 +183,7 @@
           <input id="oat" inputmode="decimal" autocomplete="off">
         </div>
         <div>
-          <label for="wind-dir">Wind direction (true °)</label>
+          <label for="wind-dir">Wind direction (°)</label>
           <input id="wind-dir" autocapitalize="characters" autocomplete="off" placeholder="270 or VRB">
         </div>
         <div>
@@ -193,6 +194,18 @@
           <label for="gust">Gust (kt)</label>
           <input id="gust" inputmode="decimal" autocomplete="off">
         </div>
+        <div>
+          <label id="wind-ref-label">Wind direction is</label>
+          <div class="seg" role="group" aria-labelledby="wind-ref-label" aria-describedby="wind-ref-hint">
+            <button type="button" id="wind-true" aria-pressed="true">True</button>
+            <button type="button" id="wind-mag" aria-pressed="false">Magnetic</button>
+          </div>
+        </div>
+        <div>
+          <label for="mag-var">Magnetic variation</label>
+          <input id="mag-var" autocapitalize="characters" autocomplete="off" placeholder="14W or 7E">
+        </div>
+        <p class="hint span-2" id="wind-ref-hint">METAR winds are true. ATIS, AWOS, and tower winds are magnetic. Leave variation blank to use the calculated value.</p>
       </div>
     </section>
 
@@ -353,6 +366,74 @@
       [[755, 1625], [780, 1655], [810, 1715], [835, 1760], [865, 1805]]
     ];
 
+    /* NOAA World Magnetic Model 2025, valid 2025.0 to 2030.0 (public domain coefficients).
+       Each row is one degree n, order m = 0..n. Replace all of this with WMM2030 when it is published. */
+    const WMM = {
+      epoch: 2025,
+      validYears: 5,
+      degree: 12,
+      g: [
+        0,
+        -29351.8, -1410.8,
+        -2556.6, 2951.1, 1649.3,
+        1361, -2404.1, 1243.8, 453.6,
+        895, 799.5, 55.7, -281.1, 12.1,
+        -233.2, 368.9, 187.2, -138.7, -142, 20.9,
+        64.4, 63.8, 76.9, -115.7, -40.9, 14.9, -60.7,
+        79.5, -77, -8.8, 59.3, 15.8, 2.5, -11.1, 14.2,
+        23.2, 10.8, -17.5, 2, -21.7, 16.9, 15, -16.8, 0.9,
+        4.6, 7.8, 3, -0.2, -2.5, -13.1, 2.4, 8.6, -8.7, -12.9,
+        -1.3, -6.4, 0.2, 2, -1, -0.6, -0.9, 1.5, 0.9, -2.7, -3.9,
+        2.9, -1.5, -2.5, 2.4, -0.6, -0.1, -0.6, -0.1, 1.1, -1, -0.2, 2.6,
+        -2, -0.2, 0.3, 1.2, -1.3, 0.6, 0.6, 0.5, -0.1, -0.4, -0.2, -1.3, -0.7
+      ],
+      h: [
+        0,
+        0, 4545.4,
+        0, -3133.6, -815.1,
+        0, -56.6, 237.5, -549.5,
+        0, 278.6, -133.9, 212, -375.6,
+        0, 45.4, 220.2, -122.9, 43, 106.1,
+        0, -18.4, 16.8, 48.8, -59.8, 10.9, 72.7,
+        0, -48.9, -14.4, -1, 23.4, -7.4, -25.1, -2.3,
+        0, 7.1, -12.6, 11.4, -9.7, 12.7, 0.7, -5.2, 3.9,
+        0, -24.8, 12.2, 8.3, -3.3, -5.2, 7.2, -0.6, 0.8, 10,
+        0, 3.3, 0, 2.4, 5.3, -9.1, 0.4, -4.2, -3.8, 0.9, -9.1,
+        0, 0, 2.9, -0.6, 0.2, 0.5, -0.3, -1.2, -1.7, -2.9, -1.8, -2.3,
+        0, -1.3, 0.7, 1, -1.4, 0, 0.6, -0.1, 0.8, 0.1, -1, 0.1, 0.2
+      ],
+      gRate: [
+        0,
+        12, 9.7,
+        -11.6, -5.2, -8,
+        -1.3, -4.2, 0.4, -15.6,
+        -1.6, -2.4, -6, 5.6, -7,
+        0.6, 1.4, 0, 0.6, 2.2, 0.9,
+        -0.2, -0.4, 0.9, 1.2, -0.9, 0.3, 0.9,
+        0, -0.1, -0.1, 0.5, -0.1, -0.8, -0.8, 0.8,
+        -0.1, 0.2, 0, 0.5, -0.1, 0.3, 0.2, 0, 0.2,
+        0, -0.1, 0.1, 0.3, -0.3, 0, 0.3, -0.1, 0.1, -0.1,
+        0.1, 0, 0.1, 0.1, 0, -0.3, 0, -0.1, -0.1, 0, 0,
+        0, 0, 0, 0, 0, -0.1, 0, 0, -0.1, -0.1, -0.1, -0.1,
+        0, 0, 0, 0, 0, 0, 0.1, 0, 0, 0, -0.1, 0, -0.1
+      ],
+      hRate: [
+        0,
+        0, -21.5,
+        0, -27.7, -12.1,
+        0, 4, -0.3, -4.1,
+        0, -1.1, 4.1, 1.6, -4.4,
+        0, -0.5, 2.2, 0.4, 1.7, 1.9,
+        0, 0.3, -1.6, -0.4, 0.9, 0.7, 0.9,
+        0, 0.6, 0.5, -0.8, 0, -1, 0.6, -0.2,
+        0, -0.2, 0.5, -0.4, 0.4, -0.5, -0.6, 0.3, 0.2,
+        0, -0.3, 0.3, -0.3, 0.3, 0.2, -0.1, -0.2, 0.4, 0.1,
+        0, 0, 0, -0.2, 0.1, -0.1, 0.1, 0, -0.1, 0.2, 0,
+        0, 0, 0.1, 0, 0.1, 0, 0, 0.1, 0, 0, 0, 0,
+        0, 0, 0, -0.1, 0.1, 0, 0, 0, 0, 0, 0, 0, -0.1
+      ]
+    };
+
     const STORAGE_KEY = "t182t-perf-state";
 
     function roundTo(value, step) {
@@ -426,6 +507,96 @@
       const tailwind = -headwindKt;
       if (tailwind > 10) return { factor: null, tailwindLimit: true };
       return { factor: 1 + 0.05 * tailwind, tailwindLimit: false };
+    }
+
+    /* Magnetic variation in degrees, east positive. Null when it cannot be calculated. */
+    function magneticVariation(lat, lon, elevationMeters, date) {
+      if (!validPosition(lat, lon)) return null;
+      const year = date.getUTCFullYear();
+      const yearStart = Date.UTC(year, 0, 1);
+      const elapsed = year + (date.getTime() - yearStart) / (Date.UTC(year + 1, 0, 1) - yearStart) - WMM.epoch;
+      if (!(elapsed >= 0 && elapsed < WMM.validYears)) return null;
+
+      const rad = Math.PI / 180;
+      const height = (Number.isFinite(elevationMeters) ? elevationMeters : 0) / 1000;
+      const major = 6378.137;
+      const eccSq = (2 - 1 / 298.257223563) / 298.257223563;
+      const sinLat = Math.sin(lat * rad);
+      const normal = major / Math.sqrt(1 - eccSq * sinLat * sinLat);
+      const across = (normal + height) * Math.cos(lat * rad);
+      const up = (normal * (1 - eccSq) + height) * sinLat;
+      const radius = Math.hypot(across, up);
+      const x = up / radius;
+      const z = across / radius;
+      if (z < 1e-6) return null;
+
+      /* p is the Gauss-normalized Legendre function, dp its derivative by colatitude, norm the Schmidt factor. */
+      const p = [1];
+      const dp = [0];
+      const norm = [1];
+      let north = 0;
+      let east = 0;
+      let down = 0;
+      for (let n = 1; n <= WMM.degree; n += 1) {
+        const row = n * (n + 1) / 2;
+        const prev = (n - 1) * n / 2;
+        const prev2 = (n - 2) * (n - 1) / 2;
+        const scale = Math.pow(6371.2 / radius, n + 2);
+        for (let m = 0; m <= n; m += 1) {
+          const i = row + m;
+          if (m === n) {
+            p[i] = z * p[prev + m - 1];
+            dp[i] = z * dp[prev + m - 1] + x * p[prev + m - 1];
+          } else {
+            p[i] = x * p[prev + m];
+            dp[i] = x * dp[prev + m] - z * p[prev + m];
+            if (m <= n - 2) {
+              const k = ((n - 1) * (n - 1) - m * m) / ((2 * n - 1) * (2 * n - 3));
+              p[i] -= k * p[prev2 + m];
+              dp[i] -= k * dp[prev2 + m];
+            }
+          }
+          norm[i] = m === 0
+            ? norm[prev] * (2 * n - 1) / n
+            : norm[i - 1] * Math.sqrt((n - m + 1) * (m === 1 ? 2 : 1) / (n + m));
+          const g = WMM.g[i] + elapsed * WMM.gRate[i];
+          const h = WMM.h[i] + elapsed * WMM.hRate[i];
+          const cos = Math.cos(m * lon * rad);
+          const sin = Math.sin(m * lon * rad);
+          const weight = scale * norm[i];
+          north += weight * (g * cos + h * sin) * dp[i];
+          east += weight * m * (g * sin - h * cos) * p[i] / z;
+          down -= weight * (n + 1) * (g * cos + h * sin) * p[i];
+        }
+      }
+      const tilt = Math.asin(x) - lat * rad;
+      return Math.atan2(east, north * Math.cos(tilt) - down * Math.sin(tilt)) / rad;
+    }
+
+    function validPosition(lat, lon) {
+      return Number.isFinite(lat) && Number.isFinite(lon) &&
+        Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0);
+    }
+
+    /* Accepts 14W, 7.3 E, W14, or 0. A bare number is refused because its direction is a guess. */
+    function parseVariation(text) {
+      const clean = String(text || "").toUpperCase().replace(/[\s°]/g, "");
+      if (/^0+(\.0+)?$/.test(clean)) return 0;
+      const match = clean.match(/^(\d+(?:\.\d+)?)([EW])$/) || clean.match(/^([EW])(\d+(?:\.\d+)?)$/);
+      if (!match) return null;
+      const west = match[1] === "W" || match[2] === "W";
+      const degrees = Number(/[EW]/.test(match[1]) ? match[2] : match[1]);
+      if (degrees > 90) return null;
+      return degrees === 0 ? 0 : west ? -degrees : degrees;
+    }
+
+    function variationText(magVarEast) {
+      const degrees = Math.round(Math.abs(magVarEast) * 10) / 10;
+      return degrees === 0 ? "0°" : degrees + "° " + (magVarEast > 0 ? "E" : "W");
+    }
+
+    function directionText(degrees) {
+      return String(heading360(Math.round(degrees))).padStart(3, "0") + "°";
     }
 
     function components(direction, speed, runway, magVarEast) {
@@ -676,17 +847,17 @@
           text: ["Enter wind direction and runway heading to apply the wind correction. Distances shown are zero wind."]
         });
       }
-      const steady = components(input.windDir, input.windSpeedKt, input.runwayHeading, input.magVarEast);
+      /* A magnetic wind already matches the runway heading, so variation must not be applied to it. */
+      const variation = input.windMagnetic ? null : input.magVarEast;
+      const steady = components(input.windDir, input.windSpeedKt, input.runwayHeading, variation);
       const factor = windFactor(steady.headwind);
       let gust = null;
       if (input.gustKt != null && input.gustKt > input.windSpeedKt) {
-        gust = components(input.windDir, input.gustKt, input.runwayHeading, input.magVarEast);
+        gust = components(input.windDir, input.gustKt, input.runwayHeading, variation);
       }
       const text = [];
-      if (steady.variationApplied) {
-        text.push("True wind converted with magnetic variation. Magnetic wind " + steady.magnetic + "°.");
-      } else if (input.magVarEast == null) {
-        text.push("Magnetic variation is unavailable, so the entered wind direction is compared directly with the runway heading.");
+      if (variation == null && !input.windMagnetic) {
+        text.push("Magnetic variation is unavailable, so the true wind direction is compared directly with the magnetic runway heading. Get weather again or enter the variation.");
       }
       if (factor.tailwindLimit) text.push("Tailwind exceeds the 10 kt limit in the chart notes.");
       return {
@@ -853,6 +1024,49 @@
       expect("mag total", result.takeoff.total, 1120);
       expect("mag wind", result.wind.magnetic, 350);
 
+      /* 350 true with 10 W variation is 360 magnetic, straight down runway 36. */
+      result = performance(Object.assign({}, base, { windDir: 350, windSpeedKt: 9, gustKt: 18, magVarEast: -10 }));
+      expect("var wrap", result.wind.magnetic, 360);
+      expect("var wrap head", Math.round(result.wind.headwind * 10), 90);
+      expect("var gust head", Math.round(result.wind.gustHeadwind * 10), 180);
+
+      /* Boston runway 27, 330 true at 20 kt, 13.9 W. West variation is added. */
+      const boston = { windDir: 330, windSpeedKt: 20, runwayHeading: 270, magVarEast: -13.9 };
+      result = performance(Object.assign({}, base, boston));
+      expect("bos head", Math.round(result.wind.headwind * 10), 55);
+      expect("bos cross", Math.round(result.wind.crosswind * 10), 192);
+      result = performance(Object.assign({}, base, boston, { windMagnetic: true }));
+      expect("magnetic wind head", Math.round(result.wind.headwind * 10), 100);
+      expect("magnetic wind flag", result.wind.variationApplied, false);
+      expect("magnetic wind notes", result.wind.text.length, 0);
+      result = performance(Object.assign({}, base, boston, { magVarEast: null }));
+      expect("no var head", Math.round(result.wind.headwind * 10), 100);
+      expect("no var note", result.wind.text.length, 1);
+
+      /* NOAA WMM2025 test values: year, height km, latitude, longitude, declination. */
+      [
+        [2025, 65, 43, 93, 0.50],
+        [2025, 51, -33, 109, -5.49],
+        [2025.5, 44, 33, -118, 11.10],
+        [2027, 61, 59, -77, -16.48],
+        [2027, 67, 72, -115, 13.73],
+        [2027.5, 0, -13, -59, -17.49]
+      ].forEach((row) => {
+        const year = Math.floor(row[0]);
+        const start = Date.UTC(year, 0, 1);
+        const date = new Date(start + (row[0] - year) * (Date.UTC(year + 1, 0, 1) - start));
+        expect("wmm " + row.join(" "), Math.round(magneticVariation(row[2], row[3], row[1] * 1000, date) * 100) / 100, row[4]);
+      });
+      expect("wmm expired", magneticVariation(40, -90, 0, new Date("2030-01-01T00:00:00Z")), null);
+      expect("wmm early", magneticVariation(40, -90, 0, new Date("2024-12-31T00:00:00Z")), null);
+      expect("wmm no position", magneticVariation(null, null, 0, new Date("2026-01-01T00:00:00Z")), null);
+
+      expect("var 14W", parseVariation("14W"), -14);
+      expect("var E 7.3", parseVariation("e 7.3°"), 7.3);
+      expect("var 0", parseVariation("0"), 0);
+      expect("var bare", parseVariation("14"), null);
+      expect("var signed", parseVariation("-14"), null);
+
       result = performance(Object.assign({}, base, { weightLb: 2200 }));
       expect("light blocked", result.takeoff.available, false);
       expect("landing still", result.landing.available, true);
@@ -874,6 +1088,9 @@
       windDir: document.getElementById("wind-dir"),
       windSpd: document.getElementById("wind-spd"),
       gust: document.getElementById("gust"),
+      windTrue: document.getElementById("wind-true"),
+      windMag: document.getElementById("wind-mag"),
+      magVar: document.getElementById("mag-var"),
       runway: document.getElementById("runway"),
       heading: document.getElementById("heading"),
       weight: document.getElementById("weight"),
@@ -938,6 +1155,17 @@
       return els.flapsUp.getAttribute("aria-pressed") === "true";
     }
 
+    function windMagnetic() {
+      return els.windMag.getAttribute("aria-pressed") === "true";
+    }
+
+    /* The calculated value belongs to the fetched airport only. */
+    function calculatedVariation() {
+      return airportState.fetchedIdent && airportState.fetchedIdent === els.ident.value.trim().toUpperCase()
+        ? airportState.magVarEast
+        : null;
+    }
+
     function readInput() {
       const windText = els.windDir.value.trim().toUpperCase();
       let altimeter = numberOrNull(els.altimeter.value);
@@ -948,6 +1176,11 @@
       }
       const oat = numberOrNull(els.oat.value);
       if (oat != null && oat > 60) warnings.push("Temperature should be degrees Celsius.");
+      const calculated = calculatedVariation();
+      const entered = parseVariation(els.magVar.value);
+      if (els.magVar.value.trim() !== "" && entered == null) {
+        warnings.push("Enter variation with its direction, for example 14W or 7E. The entry is not used.");
+      }
       return {
         warnings: warnings,
         input: {
@@ -959,9 +1192,9 @@
           windSpeedKt: numberOrNull(els.windSpd.value),
           gustKt: numberOrNull(els.gust.value),
           runwayHeading: numberOrNull(els.heading.value),
-          magVarEast: airportState.fetchedIdent && airportState.fetchedIdent === els.ident.value.trim().toUpperCase()
-            ? airportState.magVarEast
-            : null,
+          windMagnetic: windMagnetic(),
+          magVarEast: entered != null ? entered : calculated,
+          magVarEntered: entered != null,
           surface: surface(),
           weightLb: numberOrNull(els.weight.value),
           flapsUp: flapsUp()
@@ -974,6 +1207,8 @@
       const result = performance(reading.input);
       els.pa.textContent = result.pressureAlt == null ? "—" : feetText(result.pressureAlt);
       els.da.textContent = result.densityAlt == null ? "—" : feetText(result.densityAlt);
+      const calculated = calculatedVariation();
+      els.magVar.placeholder = calculated == null ? "14W or 7E" : variationText(calculated) + " calculated";
       els.windOut.textContent = windSentence(result.wind, reading.input);
       paintDistance(result.takeoff, els.toGr, els.toTot, els.toMeta, takeoffSpeed(result.takeoff));
       paintClimb(result.climb);
@@ -1032,8 +1267,15 @@
       if (wind.gustCrosswind != null) {
         sentence += " Gust " + headText(wind.gustHeadwind).toLowerCase() + ", " + sideText(wind.gustCrosswind) + ". Gusts are not used in the chart distances.";
       }
-      if (!wind.variationApplied && input.magVarEast == null && input.windSpeedKt > 0) {
-        sentence += " Variation was not applied.";
+      if (input.windSpeedKt > 0) {
+        if (input.windMagnetic) {
+          sentence += " Wind entered as magnetic, so no variation is applied.";
+        } else if (wind.variationApplied) {
+          sentence += " Variation " + variationText(input.magVarEast) + (input.magVarEntered ? " (entered)" : "") + ": wind " +
+            directionText(input.windDir) + " true is " + directionText(wind.magnetic) + " magnetic.";
+        } else {
+          sentence += " Variation was not applied.";
+        }
       }
       return sentence;
     }
@@ -1053,6 +1295,8 @@
         windDir: els.windDir.value,
         windSpd: els.windSpd.value,
         gust: els.gust.value,
+        windMagnetic: windMagnetic(),
+        enteredVariation: els.magVar.value,
         runway: els.runway.value,
         heading: els.heading.value,
         surface: surface(),
@@ -1079,6 +1323,9 @@
         els.windDir.value = state.windDir || "";
         els.windSpd.value = state.windSpd || "";
         els.gust.value = state.gust || "";
+        setPressed(els.windTrue, !state.windMagnetic);
+        setPressed(els.windMag, !!state.windMagnetic);
+        els.magVar.value = state.enteredVariation || "";
         els.runway.value = state.runway || runwayNumberFromHeading(state.heading);
         applyRunwayHeading();
         els.weight.value = state.weight || "3100";
@@ -1239,6 +1486,17 @@
       return match ? Number(match[1]) : null;
     }
 
+    /* GeoJSON lists longitude first. */
+    function featurePosition(feature) {
+      const point = feature && feature.geometry && feature.geometry.coordinates;
+      return Array.isArray(point) ? position(point[1], point[0]) : null;
+    }
+
+    function position(lat, lon) {
+      if (lat == null || lon == null || lat === "" || lon === "") return null;
+      return validPosition(Number(lat), Number(lon)) ? { lat: Number(lat), lon: Number(lon) } : null;
+    }
+
     function nwsWeather(pack) {
       if (!pack || !pack.observation) return null;
       const props = pack.observation.properties || {};
@@ -1252,6 +1510,7 @@
         timestamp: props.timestamp || "",
         timeZone: station.timeZone || "",
         name: station.name || pack.id,
+        position: featurePosition(pack.station) || featurePosition(pack.observation),
         elevMeters: elevMeters != null ? elevMeters : stationMeters,
         tempC: nwsNumber(props.temperature, "temp"),
         altimeterInHg: nwsNumber(props.barometricPressure, "pressure"),
@@ -1279,6 +1538,7 @@
         timestamp: ob.utc_valid,
         timeZone: station.timeZone || site.tzname || "",
         name: station.name || site.name || icao,
+        position: position(site.latitude, site.longitude) || featurePosition(nws && nws.station),
         elevMeters: stationMeters != null ? stationMeters : (Number.isFinite(Number(site.elevation)) ? Number(site.elevation) : null),
         tempC: Number.isFinite(tempF) ? (tempF - 32) * 5 / 9 : null,
         altimeterInHg: Number.isFinite(altimeter) ? altimeter : null,
@@ -1300,13 +1560,22 @@
       if (weather.elevMeters != null) els.elev.value = String(metersToFeet(weather.elevMeters));
       if (weather.tempC != null) els.oat.value = String(Math.round(weather.tempC * 10) / 10);
       if (weather.altimeterInHg != null) els.altimeter.value = (Math.round(weather.altimeterInHg * 100) / 100).toFixed(2);
+      if (weather.windDir != null) {
+        setPressed(els.windTrue, true);
+        setPressed(els.windMag, false);
+      }
       if (weather.windDir === "VRB") els.windDir.value = "VRB";
       else if (weather.windDir != null) els.windDir.value = String(Math.round(weather.windDir));
       if (weather.windSpeed != null) els.windSpd.value = String(Math.round(weather.windSpeed));
       els.gust.value = weather.gust != null ? String(Math.round(weather.gust)) : "";
       els.station.textContent = weather.name || weather.id;
       els.raw.textContent = weather.raw || "";
-      airportState = { magVarEast: null, fetchedIdent: weather.id };
+      const at = weather.position;
+      airportState = {
+        magVarEast: at ? magneticVariation(at.lat, at.lon, weather.elevMeters, new Date()) : null,
+        fetchedIdent: weather.id
+      };
+      els.magVar.value = "";
       els.ident.value = weather.id;
       const observed = airfieldLocalTime(weather.timestamp, weather.timeZone);
       showBanner(observed
@@ -1363,7 +1632,7 @@
     }
 
     function bind() {
-      ["ident", "elev", "altimeter", "oat", "wind-dir", "wind-spd", "gust", "runway", "weight"].forEach((id) => {
+      ["ident", "elev", "altimeter", "oat", "wind-dir", "wind-spd", "gust", "mag-var", "runway", "weight"].forEach((id) => {
         document.getElementById(id).addEventListener("input", () => {
           if (id === "runway") applyRunwayHeading();
           render();
@@ -1377,7 +1646,7 @@
         }
       });
       els.fetchBtn.addEventListener("click", fetchWeather);
-      [[els.paved, els.grass], [els.flapsFull, els.flapsUp]].forEach((pair) => {
+      [[els.windTrue, els.windMag], [els.paved, els.grass], [els.flapsFull, els.flapsUp]].forEach((pair) => {
         pair.forEach((button) => {
           button.addEventListener("click", () => {
             setPressed(pair[0], button === pair[0]);
@@ -1413,7 +1682,7 @@
       }
     }
 
-    globalThis.T182T = { performance: performance, selfCheck: selfCheck };
+    globalThis.T182T = { performance: performance, magneticVariation: magneticVariation, selfCheck: selfCheck };
 
     if (typeof document !== "undefined" && document.getElementById("ident")) {
       restore();
